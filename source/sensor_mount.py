@@ -1,41 +1,29 @@
-"""Prototype: run with CadQuery installed. Dimensions in mm."""
 from pathlib import Path
 import cadquery as cq
-
-ROOT = Path(__file__).resolve().parents[1]
-# X lateral, Y fore/aft (positive away from motor), Z up.
-def block(w,d,h,x,y,z):
-    return cq.Workplane("XY").box(w,d,h).translate((x,y,z))
-def slot_z(x,z,travel,diam):
-    return cq.Workplane("XZ").center(x,z).slot2D(travel+diam,diam,90).extrude(30,both=True)
-base = block(50,40,5,0,20,2.5)
-upright = block(50,5,45,0,2.5,27.5).cut(block(28,15,34,0,2.5,28))
-pedestal = base.union(upright)
-for x in (-20,20):
-    pedestal = pedestal.cut(slot_z(x,28.803,10,4.5))
-    pedestal = pedestal.cut(cq.Workplane("XY").center(x,22).slot2D(24.5,4.5,90).extrude(10))
-    gusset = cq.Workplane("YZ",origin=(x-2.5,0,0)).polyline([(5,5),(35,5),(5,35)]).close().extrude(5)
-    # Gusset must not obstruct adjustment slots; use outer edge instead.
-    # Omitted in this prototype pending clearance review.
-
-# Carrier local origin at sensor centre. PCB slides down along Z.
-# PCB thickness along Y; front is negative Y.
-carrier = block(50,5,30,0,-2.5,0).cut(block(18.3,12,25,0,-2.5,2.5))
-# Rear opening between the rails; front lips added separately.
-carrier = carrier.cut(block(23.3,2.3,24,0,-3.85,0.5))
-for sign in (-1,1):
-    x=sign*(11.65-1.25)
-    carrier=carrier.union(block(2.5,2,24,x,-6,0.5))
-# Bottom stop at PCB lower edge; open top.
-carrier=carrier.union(block(23.3,4.3,3,0,-3.85,-13))
-for x in (-20,20):
-    carrier=carrier.cut(cq.Workplane("XZ").center(x,0).circle(2.25).extrude(20,both=True))
-
-def export(name,part):
-    for folder,ext in (("cad/sensor_mount","step"),("stl/sensor_mount","stl")):
-        path=ROOT/folder
-        path.mkdir(parents=True,exist_ok=True)
-        cq.exporters.export(part,str(path/f"{name}.{ext}"))
-if __name__=="__main__":
-    export("pedestal_prototype",pedestal)
-    export("carrier_prototype",carrier)
+ROOT=Path(__file__).resolve().parents[1]
+H=28.802560569
+# X lateral, Y away from motor, Z vertical
+def b(w,d,h,x,y,z):
+    return cq.Workplane('XY').box(w,d,h).translate((x,y,z))
+ped=b(50,40,5,0,20,2.5).union(b(50,5,45,0,2.5,27.5)).cut(b(28,10,38,0,2.5,30))
+for x in (-19,19):
+    ped=ped.cut(cq.Workplane('XZ').center(x,H).slot2D(14.5,4.5,90).extrude(10,both=True))
+    ped=ped.cut(cq.Workplane('XY').center(x,22).slot2D(24.5,4.5,90).extrude(6))
+for x in (-25,22):
+    ped=ped.union(cq.Workplane('YZ',origin=(x,0,0)).polyline([(5,5),(35,5),(5,40)]).close().extrude(3))
+# carrier rear face Y=0, PCB groove from -4.3 to -2.0
+car=b(46,2,27,0,-1,-1.5).cut(b(18.3,6,25,0,-1,0.5))
+for s in (-1,1):
+    car=car.union(b(3,4.3,24,s*13.15,-2.15,0))
+    car=car.union(b(5.5,2,24,s*11.9,-5.3,0))
+    car=car.union(b(8,5,16,s*19,-2.5,0))
+    car=car.cut(cq.Workplane('XZ').center(s*19,0).circle(2.25).extrude(10,both=True))
+car=car.union(b(29.3,6.3,3,0,-3.15,-13))
+# through bolts and nuts, rather than inserts, for first prototype
+if __name__=='__main__':
+    for name,p in [('sensor_pedestal',ped),('sensor_carrier',car)]:
+        assert p.val().isValid() and len(p.solids().vals())==1
+        cq.exporters.export(p,str(ROOT/'cad/sensor_mount'/(name+'.step')))
+        cq.exporters.export(p,str(ROOT/'stl/sensor_mount'/(name+'.stl')))
+    a=cq.Assembly(); a.add(ped,name='pedestal'); a.add(car.translate((0,0,H)),name='carrier'); a.save(str(ROOT/'cad/assemblies/sensor_assembly.step'))
+    assert ped.intersect(car.translate((0,0,H))).val().Volume()<1e-6
